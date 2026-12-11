@@ -579,3 +579,14 @@ table.schedule .empty {
   padding: 1px 5px;
   border-radius: 4px;
 }
+
+.publish-summary {
+  background: #f0fff4;
+  border: 1px solid #9ae6b4;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 12px 0 4px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: #22543d;
+}

@@ -24,7 +24,7 @@ function formatDateTimeUA(iso) {
   });
 }
 
-function showToast(msg, ms = 2500) {
+function showToast(msg, ms = 2800) {
   const t = $("#toast");
   t.textContent = msg;
   t.classList.add("show");
@@ -32,23 +32,37 @@ function showToast(msg, ms = 2500) {
   t._timer = setTimeout(() => t.classList.remove("show"), ms);
 }
 
-// ===== Mode detection =====
+// ===== Mode =====
 const IS_EDIT = new URLSearchParams(location.search).has("edit");
 
-// ===== Storage (editor only) =====
-const STORAGE_KEY = "tram_schedules_v1";
+// ===== Storage: one entry per date, with ALL routes =====
+// Structure: { "2026-12-11": { routes: { "1": { runs: [], changes: "" }, "2": {...} } } }
+const STORAGE_KEY = "tram_schedules_v2";
 
 function loadAll() {
   try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); }
   catch { return {}; }
 }
 function saveAll(data) { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
-function getDayData(date) { return loadAll()[date] || null; }
-function saveDayData(date, payload) {
+
+function getDayPackage(date) {
   const all = loadAll();
-  all[date] = payload;
+  if (!all[date]) all[date] = { routes: {} };
+  if (!all[date].routes) all[date].routes = {};
+  return all[date];
+}
+
+function saveCurrentRouteToDay() {
+  const all = loadAll();
+  if (!all[state.date]) all[state.date] = { routes: {} };
+  if (!all[state.date].routes) all[state.date].routes = {};
+  all[state.date].routes[String(state.route)] = {
+    runs: [...state.selectedRuns],
+    changes: (state.changes || "").trim()
+  };
   saveAll(all);
 }
+
 function deleteDayData(date) {
   const all = loadAll();
   delete all[date];
@@ -65,15 +79,14 @@ let state = {
   changes: ""
 };
 
-// Published data (loaded from published.json for public view)
-let published = null; // { date, updatedAt, routes: { "1": { runs: [], changes: "" }, ... } }
+let published = null;
 
-// ===== Build merged trips from selected runs =====
+// ===== Build schedule =====
 function buildMergedTrips(routeId, runIds, direction) {
   const route = ROUTES[routeId];
   if (!route) return [];
   const trips = [];
-  runIds.forEach(runId => {
+  (runIds || []).forEach(runId => {
     const runData = route.runs[runId];
     if (!runData) return;
     (runData[direction] || []).forEach(row => {
@@ -91,7 +104,7 @@ function renderTable(headEl, bodyEl, routeId, runIds, direction, stopFilter) {
   if (!route) {
     headEl.innerHTML = "";
     bodyEl.innerHTML = "";
-    return;
+    return [];
   }
   const stops = direction === "forward" ? route.stopsForward : route.stopsBackward;
   const trips = buildMergedTrips(routeId, runIds, direction);
@@ -173,9 +186,10 @@ async function initPublic() {
     published = null;
   }
 
-  if (!published || !published.routes) {
+  if (!published || !published.routes || !Object.keys(published.routes).length) {
     $("#pub-empty").style.display = "block";
-    $(".card.print-keep").style.display = "none";
+    const card = $("#public-view .card.print-keep");
+    if (card) card.style.display = "none";
     return;
   }
 
@@ -184,14 +198,9 @@ async function initPublic() {
     $("#pub-updated").textContent = "Оновлено: " + formatDateTimeUA(published.updatedAt);
   }
 
-  // Route tabs from published routes
   const routeTabs = $("#route-tabs");
   routeTabs.innerHTML = "";
   const routeIds = Object.keys(published.routes).map(Number).sort((a, b) => a - b);
-  if (routeIds.length === 0) {
-    $("#pub-empty").style.display = "block";
-    return;
-  }
   state.route = routeIds[0];
   state.selectedRuns = published.routes[state.route].runs || [];
   state.changes = published.routes[state.route].changes || "";
@@ -217,7 +226,6 @@ async function initPublic() {
     renderPublicSchedule();
   });
 
-  // Direction tabs
   $$("#public-view .tab").forEach(tab => {
     tab.addEventListener("click", () => {
       $$("#public-view .tab").forEach(t => t.classList.remove("active"));
@@ -258,14 +266,13 @@ function renderPublicSchedule() {
   $("#schedule-title").textContent = `${route.name} · ${dirLabel}`;
   $("#print-header").innerHTML = `<h2>${route.name}</h2><p>${formatDateUA(state.date)} · ${dirLabel}</p>`;
 
-  if (state.changes.trim()) {
+  if (state.changes && state.changes.trim()) {
     $("#changes-box").classList.add("visible");
     $("#changes-text").textContent = state.changes;
   } else {
     $("#changes-box").classList.remove("visible");
   }
 
-  // Update stop filter
   const sel = $("#stop-filter");
   const cur = sel.value;
   sel.innerHTML = `<option value="">Усі зупинки</option>`;
@@ -285,12 +292,12 @@ function initEditor() {
   $("#editor-view").style.display = "block";
   $("#header-subtitle").textContent = "Режим редагування";
 
-  // URL hints
   const base = location.origin + location.pathname;
-  $("#public-url-hint").textContent = base;
-  $("#edit-url-hint").textContent = base + "?edit=1";
+  const pubHint = $("#public-url-hint");
+  const editHint = $("#edit-url-hint");
+  if (pubHint) pubHint.textContent = base;
+  if (editHint) editHint.textContent = base + "?edit=1";
 
-  // Populate routes
   const routeSelect = $("#route");
   routeSelect.innerHTML = "";
   Object.keys(ROUTES).forEach(id => {
@@ -303,10 +310,52 @@ function initEditor() {
   $("#date").value = state.date;
   routeSelect.value = state.route;
 
-  loadDayIntoForm(state.date);
-  renderEditorSchedule();
-  renderSavedList();
+  // Try load existing published into day package so all routes are present
+  loadPublishedIntoEditor().then(() => {
+    loadDayIntoForm(state.date);
+    renderEditorSchedule();
+    renderSavedList();
+    updatePublishSummary();
+  });
+
   bindEditorEvents();
+}
+
+async function loadPublishedIntoEditor() {
+  try {
+    const res = await fetch("published.json?t=" + Date.now());
+    if (!res.ok) return;
+    const pub = await res.json();
+    if (!pub || !pub.routes) return;
+    // Seed local day package from published if local is empty for that date
+    const all = loadAll();
+    const date = pub.date || state.date;
+    if (!all[date] || !all[date].routes || !Object.keys(all[date].routes).length) {
+      all[date] = { routes: {} };
+      Object.keys(pub.routes).forEach(rid => {
+        all[date].routes[rid] = {
+          runs: pub.routes[rid].runs || [],
+          changes: pub.routes[rid].changes || ""
+        };
+      });
+      saveAll(all);
+    }
+    // If current date matches published, ensure we have all routes
+    if (state.date === date) {
+      const pkg = getDayPackage(state.date);
+      Object.keys(pub.routes).forEach(rid => {
+        if (!pkg.routes[rid]) {
+          pkg.routes[rid] = {
+            runs: pub.routes[rid].runs || [],
+            changes: pub.routes[rid].changes || ""
+          };
+        }
+      });
+      const all2 = loadAll();
+      all2[state.date] = pkg;
+      saveAll(all2);
+    }
+  } catch { /* ignore */ }
 }
 
 function renderRuns() {
@@ -326,18 +375,18 @@ function renderRuns() {
 }
 
 function loadDayIntoForm(date) {
-  const data = getDayData(date);
-  if (data) {
-    state.route = data.route || 1;
-    state.selectedRuns = data.runs || [];
-    state.changes = data.changes || "";
-    $("#route").value = state.route;
-    $("#changes").value = state.changes;
+  const pkg = getDayPackage(date);
+  const routeKey = String(state.route);
+  if (pkg.routes[routeKey]) {
+    state.selectedRuns = pkg.routes[routeKey].runs || [];
+    state.changes = pkg.routes[routeKey].changes || "";
   } else {
-    state.changes = "";
-    $("#changes").value = "";
+    // default: all runs, empty changes
     state.selectedRuns = Object.keys(ROUTES[state.route].runs).map(Number);
+    state.changes = "";
   }
+  $("#route").value = state.route;
+  $("#changes").value = state.changes;
   renderRuns();
 }
 
@@ -350,33 +399,56 @@ function renderEditorSchedule() {
     state.direction,
     ""
   );
-  if (state.changes.trim()) {
+  if (state.changes && state.changes.trim()) {
     $("#changes-box-edit").classList.add("visible");
     $("#changes-text-edit").textContent = state.changes;
   } else {
     $("#changes-box-edit").classList.remove("visible");
   }
+  updatePublishSummary();
+}
+
+function updatePublishSummary() {
+  const el = $("#publish-summary");
+  if (!el) return;
+  // Save current first so summary is accurate
+  saveCurrentRouteToDay();
+  const pkg = getDayPackage(state.date);
+  const ids = Object.keys(pkg.routes).map(Number).sort((a, b) => a - b);
+  if (!ids.length) {
+    el.textContent = "Поки немає жодного маршруту для публікації.";
+    return;
+  }
+  const parts = ids.map(id => {
+    const r = pkg.routes[String(id)];
+    const runs = (r.runs || []).map(n => "№" + n).join(", ");
+    const ch = r.changes ? " (+зміни)" : "";
+    return `${ROUTES[id]?.name || "№" + id}: ${runs || "—"}${ch}`;
+  });
+  el.innerHTML = `<strong>У файл потраплять усі маршрути на ${formatDateUA(state.date)}:</strong><br>` +
+    parts.map(p => "• " + p).join("<br>");
 }
 
 function renderSavedList() {
   const all = loadAll();
   const dates = Object.keys(all).sort().reverse();
   const list = $("#saved-list");
+  if (!list) return;
   list.innerHTML = "";
   if (!dates.length) {
-    list.innerHTML = `<li class="empty-state">Ще немає збережених розкладів</li>`;
+    list.innerHTML = `<li class="empty-state">Ще немає збережених днів</li>`;
     return;
   }
   dates.forEach(date => {
-    const d = all[date];
+    const pkg = all[date];
+    const routeIds = Object.keys(pkg.routes || {}).map(Number).sort((a, b) => a - b);
+    const meta = routeIds.map(id => ROUTES[id]?.name || "№" + id).join(", ") || "—";
     const li = document.createElement("li");
     li.className = "saved-item";
-    const routeName = ROUTES[d.route]?.name || `Маршрут ${d.route}`;
-    const runsStr = (d.runs || []).map(r => "№" + r).join(", ");
     li.innerHTML = `
       <div class="info">
         <div class="date">${formatDateUA(date)}</div>
-        <div class="meta">${routeName} · ${runsStr || "—"}</div>
+        <div class="meta">${meta}</div>
       </div>
       <div class="btn-group" style="margin:0">
         <button class="btn btn-secondary btn-sm" data-load="${date}">Відкрити</button>
@@ -388,15 +460,17 @@ function renderSavedList() {
 
 function bindEditorEvents() {
   $("#date").addEventListener("change", () => {
+    saveCurrentRouteToDay(); // save previous date's current route
     state.date = $("#date").value;
     loadDayIntoForm(state.date);
     renderEditorSchedule();
+    renderSavedList();
   });
 
   $("#route").addEventListener("change", () => {
+    saveCurrentRouteToDay(); // save previous route before switching
     state.route = Number($("#route").value);
-    state.selectedRuns = [];
-    renderRuns();
+    loadDayIntoForm(state.date);
     renderEditorSchedule();
   });
 
@@ -410,11 +484,13 @@ function bindEditorEvents() {
     }
     state.selectedRuns.sort((a, b) => a - b);
     e.target.closest(".run-check").classList.toggle("active", e.target.checked);
+    saveCurrentRouteToDay();
     renderEditorSchedule();
   });
 
   $("#changes").addEventListener("input", () => {
     state.changes = $("#changes").value;
+    saveCurrentRouteToDay();
     renderEditorSchedule();
   });
 
@@ -427,130 +503,121 @@ function bindEditorEvents() {
     });
   });
 
-  $("#btn-save").addEventListener("click", () => {
-    if (!state.selectedRuns.length) {
-      showToast("Оберіть хоча б один випуск");
-      return;
-    }
-    saveDayData(state.date, {
-      route: state.route,
-      runs: [...state.selectedRuns],
-      changes: state.changes.trim()
-    });
-    renderSavedList();
-    showToast("Збережено локально ✓");
-  });
-
-  // PUBLISH — download published.json
+  // PUBLISH — all routes for the day
   $("#btn-publish").addEventListener("click", () => {
-    if (!state.selectedRuns.length) {
-      showToast("Оберіть хоча б один випуск");
+    saveCurrentRouteToDay();
+    const pkg = getDayPackage(state.date);
+    const routeKeys = Object.keys(pkg.routes || {});
+    if (!routeKeys.length) {
+      showToast("Немає жодного маршруту для публікації");
       return;
     }
-    // Build published object: can include multiple routes from localStorage for the same date
-    const all = loadAll();
-    const dayData = all[state.date] || {};
-    // Ensure current selection is included
-    const routesPayload = {};
-    // Collect all routes saved for this date + current
-    // For simplicity: publish current route selection, and merge any other routes saved under same date structure
-    // Better: store per-date multi-route in a richer structure. For now publish what's selected + any other days' routes for same date if stored as multi.
-    // Simple approach: publish object with date and routes map. Current route from form. Other routes from local if user saved them with same date under multi-key.
-    // We'll use structure: published = { date, updatedAt, routes: { "1": {runs, changes}, "2": {...} } }
-    // To support multi-route publish: load all local entries for this date... but currently storage is one entry per date.
-    // Upgrade: allow publishing current + keep previously published other routes for same date if present in published.json
+    // Ensure at least current route has runs
+    const hasAnyRuns = routeKeys.some(k => (pkg.routes[k].runs || []).length > 0);
+    if (!hasAnyRuns) {
+      showToast("Оберіть випуски хоча б на одному маршруті");
+      return;
+    }
 
     const payload = {
       date: state.date,
       updatedAt: new Date().toISOString(),
-      routes: {
-        [state.route]: {
-          runs: [...state.selectedRuns],
-          changes: state.changes.trim()
-        }
-      }
+      routes: {}
     };
+    routeKeys.forEach(k => {
+      payload.routes[k] = {
+        runs: pkg.routes[k].runs || [],
+        changes: pkg.routes[k].changes || ""
+      };
+    });
 
-    // Merge previously published routes for same date (so you can publish route 1, then route 2 without wiping)
-    // Try to read existing published from a previous download isn't possible; instead merge from localStorage multi-route if we store richer.
-    // Also try fetch current published.json to merge
-    fetch("published.json?t=" + Date.now())
-      .then(r => r.ok ? r.json() : null)
-      .catch(() => null)
-      .then(existing => {
-        if (existing && existing.date === state.date && existing.routes) {
-          payload.routes = { ...existing.routes, ...payload.routes };
-        }
-        downloadPublished(payload);
-      });
-  });
-
-  function downloadPublished(payload) {
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = "published.json";
     a.click();
     URL.revokeObjectURL(a.href);
-    showToast("Завантажено published.json — залийте його в репозиторій");
-  }
+
+    const names = routeKeys.map(k => ROUTES[k]?.name || k).join(", ");
+    showToast("Завантажено published.json (" + names + "). Залийте його в GitHub.");
+  });
 
   $("#btn-print-edit").addEventListener("click", () => window.print());
   $("#btn-copy-edit").addEventListener("click", () => {
     copyText(state.route, state.selectedRuns, state.direction, state.date, state.changes);
   });
 
-  $("#btn-export").addEventListener("click", () => {
-    const data = loadAll();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `tram-backup-${todayISO()}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-    showToast("Експортовано");
-  });
+  const btnExport = $("#btn-export");
+  if (btnExport) {
+    btnExport.addEventListener("click", () => {
+      saveCurrentRouteToDay();
+      const data = loadAll();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `tram-backup-${todayISO()}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast("Експортовано");
+    });
+  }
 
-  $("#btn-import").addEventListener("click", () => $("#import-file").click());
-  $("#import-file").addEventListener("change", e => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = ev => {
-      try {
-        const imported = JSON.parse(ev.target.result);
-        if (typeof imported !== "object" || Array.isArray(imported)) throw new Error();
-        saveAll({ ...loadAll(), ...imported });
-        renderSavedList();
-        showToast("Імпортовано ✓");
-      } catch {
-        showToast("Помилка імпорту");
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = "";
-  });
+  const btnImport = $("#btn-import");
+  if (btnImport) {
+    btnImport.addEventListener("click", () => $("#import-file").click());
+  }
+  const importFile = $("#import-file");
+  if (importFile) {
+    importFile.addEventListener("change", e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try {
+          const imported = JSON.parse(ev.target.result);
+          if (typeof imported !== "object" || Array.isArray(imported)) throw new Error();
+          saveAll({ ...loadAll(), ...imported });
+          loadDayIntoForm(state.date);
+          renderEditorSchedule();
+          renderSavedList();
+          showToast("Імпортовано ✓");
+        } catch {
+          showToast("Помилка імпорту");
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = "";
+    });
+  }
 
-  $("#saved-list").addEventListener("click", e => {
-    const loadBtn = e.target.closest("[data-load]");
-    const delBtn = e.target.closest("[data-del]");
-    if (loadBtn) {
-      const date = loadBtn.dataset.load;
-      state.date = date;
-      $("#date").value = date;
-      loadDayIntoForm(date);
-      renderEditorSchedule();
-      showToast("Відкрито " + formatDateUA(date));
-    }
-    if (delBtn) {
-      const date = delBtn.dataset.del;
-      if (confirm(`Видалити ${formatDateUA(date)}?`)) {
-        deleteDayData(date);
-        renderSavedList();
-        showToast("Видалено");
+  const savedList = $("#saved-list");
+  if (savedList) {
+    savedList.addEventListener("click", e => {
+      const loadBtn = e.target.closest("[data-load]");
+      const delBtn = e.target.closest("[data-del]");
+      if (loadBtn) {
+        saveCurrentRouteToDay();
+        const date = loadBtn.dataset.load;
+        state.date = date;
+        $("#date").value = date;
+        // pick first available route in that day
+        const pkg = getDayPackage(date);
+        const ids = Object.keys(pkg.routes || {}).map(Number).sort((a, b) => a - b);
+        if (ids.length) state.route = ids[0];
+        loadDayIntoForm(date);
+        renderEditorSchedule();
+        showToast("Відкрито " + formatDateUA(date));
       }
-    }
-  });
+      if (delBtn) {
+        const date = delBtn.dataset.del;
+        if (confirm(`Видалити дані за ${formatDateUA(date)}?`)) {
+          deleteDayData(date);
+          renderSavedList();
+          showToast("Видалено");
+        }
+      }
+    });
+  }
 }
 
 // ===== Start =====

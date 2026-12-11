@@ -92,8 +92,8 @@
           <label for="changes">Зміни на цю дату (текст оголошення)</label>
           <textarea id="changes" placeholder="Наприклад: знято випуск №2 через відключення світла; інтервал збільшено до 20 хв…"></textarea>
         </div>
+        <div id="publish-summary" class="publish-summary"></div>
         <div class="btn-group">
-          <button class="btn btn-primary" id="btn-save">💾 Зберегти локально</button>
           <button class="btn btn-success" id="btn-publish">📢 Опублікувати для всіх</button>
           <button class="btn btn-secondary" id="btn-print-edit">🖨 Друкувати</button>
           <button class="btn btn-secondary" id="btn-copy-edit">📋 Копіювати</button>
@@ -133,10 +133,11 @@
       <section class="card no-print how-to-publish">
         <div class="card-title">Як опублікувати зміни для всіх</div>
         <ol>
-          <li>Оберіть дату, маршрут, випуски і за потреби напишіть зміни.</li>
-          <li>Натисніть <strong>«📢 Опублікувати для всіх»</strong> — завантажиться файл <code>published.json</code>.</li>
-          <li>У репозиторії на GitHub замініть старий <code>published.json</code> новим (або додайте, якщо його ще немає).</li>
-          <li>Зробіть commit. Через 1–2 хвилини всі відвідувачі побачать оновлення.</li>
+          <li>Оберіть дату. По черзі зайдіть у кожен маршрут, позначте випуски і напишіть зміни — усе запам’ятовується автоматично.</li>
+          <li>Під кнопкою видно список <strong>усіх маршрутів</strong>, які потраплять у файл.</li>
+          <li>Натисніть <strong>«📢 Опублікувати для всіх»</strong> — завантажиться <code>published.json</code> з усіма маршрутами за раз.</li>
+          <li>На GitHub замініть старий <code>published.json</code> новим і зробіть commit.</li>
+          <li>Через 1–2 хвилини всі побачать оновлення.</li>
         </ol>
         <p class="hint">Посилання для відвідувачів (без редагування):<br>
           <code id="public-url-hint"></code>
