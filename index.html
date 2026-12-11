@@ -3,90 +3,150 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Щоденний розклад руху міських трамвайних маршрутів за випусками">
-  <title>Розклад трамваїв — випуски</title>
+  <meta name="description" content="Офіційний розклад руху міських трамвайних маршрутів">
+  <title>Розклад трамваїв</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header>
     <div class="container">
       <h1>🚋 Розклад трамваїв</h1>
-      <p>Формування щоденного розкладу за випусками</p>
+      <p id="header-subtitle">Офіційний розклад руху</p>
     </div>
   </header>
 
   <main class="container">
-    <!-- Controls -->
-    <section class="card no-print">
-      <div class="card-title">⚙️ Параметри дня</div>
-      <div class="controls-grid">
-        <div class="form-group">
-          <label for="date">Дата</label>
-          <input type="date" id="date">
+
+    <!-- ===== PUBLIC VIEW ===== -->
+    <section id="public-view">
+      <div class="card print-keep">
+        <div class="print-header" id="print-header"></div>
+
+        <div class="pub-meta" id="pub-meta">
+          <div class="pub-date" id="pub-date">—</div>
+          <div class="pub-updated" id="pub-updated"></div>
         </div>
-        <div class="form-group">
-          <label for="route">Маршрут</label>
-          <select id="route"></select>
+
+        <div class="changes-box" id="changes-box">
+          <strong>⚠️ Зміни:</strong> <span id="changes-text"></span>
         </div>
-        <div class="form-group">
-          <label>Випуски</label>
-          <div class="runs-list" id="runs"></div>
+
+        <div class="route-tabs no-print" id="route-tabs"></div>
+
+        <div class="tabs no-print">
+          <button class="tab active" data-dir="forward">➡️ Туди</button>
+          <button class="tab" data-dir="backward">⬅️ Назад</button>
+        </div>
+
+        <div class="filter-row no-print">
+          <label for="stop-filter">Фільтр за зупинкою:</label>
+          <select id="stop-filter">
+            <option value="">Усі зупинки</option>
+          </select>
+        </div>
+
+        <div class="card-title no-print" id="schedule-title">Розклад</div>
+
+        <div class="schedule-wrapper">
+          <table class="schedule">
+            <thead id="schedule-head"></thead>
+            <tbody id="schedule-body"></tbody>
+          </table>
+        </div>
+
+        <div class="actions-bar no-print">
+          <button class="btn btn-secondary btn-sm" id="btn-print">🖨 Друкувати</button>
+          <button class="btn btn-secondary btn-sm" id="btn-copy">📋 Копіювати</button>
         </div>
       </div>
-      <div class="form-group" style="margin-top:12px">
-        <label for="changes">Зміни на цю дату</label>
-        <textarea id="changes" placeholder="Наприклад: знято випуск №2 через відключення світла; інтервал збільшено до 20 хв…"></textarea>
-      </div>
-      <div class="btn-group">
-        <button class="btn btn-primary" id="btn-save">💾 Зберегти розклад</button>
-        <button class="btn btn-secondary" id="btn-print">🖨 Друкувати</button>
-        <button class="btn btn-secondary" id="btn-copy">📋 Копіювати текст</button>
-      </div>
+
+      <p class="pub-note no-print" id="pub-empty" style="display:none">
+        Розклад ще не опубліковано. Зайдіть у режим редагування і натисніть «Опублікувати».
+      </p>
     </section>
 
-    <!-- Schedule -->
-    <section class="card print-keep">
-      <div class="print-header" id="print-header"></div>
+    <!-- ===== EDITOR (only with ?edit=1) ===== -->
+    <section id="editor-view" style="display:none">
+      <section class="card no-print editor-banner">
+        <strong>🔧 Режим редагування</strong>
+        <span>Цю сторінку бачите лише ви. Звичайні відвідувачі відкривають посилання без <code>?edit=1</code> і бачать лише оголошення.</span>
+      </section>
 
-      <div class="changes-box" id="changes-box">
-        <strong>⚠️ Зміни:</strong> <span id="changes-text"></span>
-      </div>
+      <section class="card no-print">
+        <div class="card-title">⚙️ Параметри дня</div>
+        <div class="controls-grid">
+          <div class="form-group">
+            <label for="date">Дата</label>
+            <input type="date" id="date">
+          </div>
+          <div class="form-group">
+            <label for="route">Маршрут</label>
+            <select id="route"></select>
+          </div>
+          <div class="form-group">
+            <label>Випуски</label>
+            <div class="runs-list" id="runs"></div>
+          </div>
+        </div>
+        <div class="form-group" style="margin-top:12px">
+          <label for="changes">Зміни на цю дату (текст оголошення)</label>
+          <textarea id="changes" placeholder="Наприклад: знято випуск №2 через відключення світла; інтервал збільшено до 20 хв…"></textarea>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-primary" id="btn-save">💾 Зберегти локально</button>
+          <button class="btn btn-success" id="btn-publish">📢 Опублікувати для всіх</button>
+          <button class="btn btn-secondary" id="btn-print-edit">🖨 Друкувати</button>
+          <button class="btn btn-secondary" id="btn-copy-edit">📋 Копіювати</button>
+        </div>
+      </section>
 
-      <div class="card-title no-print" id="schedule-title">Розклад</div>
+      <!-- Live preview of schedule (same table, controlled by editor) -->
+      <section class="card print-keep" id="editor-preview">
+        <div class="card-title no-print">Попередній перегляд</div>
+        <div class="changes-box" id="changes-box-edit">
+          <strong>⚠️ Зміни:</strong> <span id="changes-text-edit"></span>
+        </div>
+        <div class="tabs no-print">
+          <button class="tab active" data-dir="forward" data-ctx="edit">➡️ Туди</button>
+          <button class="tab" data-dir="backward" data-ctx="edit">⬅️ Назад</button>
+        </div>
+        <div class="schedule-wrapper">
+          <table class="schedule">
+            <thead id="schedule-head-edit"></thead>
+            <tbody id="schedule-body-edit"></tbody>
+          </table>
+        </div>
+      </section>
 
-      <div class="tabs no-print">
-        <button class="tab active" data-dir="forward">➡️ Туди</button>
-        <button class="tab" data-dir="backward">⬅️ Назад</button>
-      </div>
+      <section class="card no-print">
+        <div class="card-title">📅 Збережені локально</div>
+        <ul class="saved-list" id="saved-list">
+          <li class="empty-state">Ще немає збережених розкладів</li>
+        </ul>
+        <div class="actions-bar">
+          <button class="btn btn-secondary btn-sm" id="btn-export">📤 Експорт JSON</button>
+          <button class="btn btn-secondary btn-sm" id="btn-import">📥 Імпорт JSON</button>
+          <input type="file" id="import-file" accept=".json,application/json" hidden>
+        </div>
+      </section>
 
-      <div class="filter-row no-print">
-        <label for="stop-filter">Фільтр за зупинкою:</label>
-        <select id="stop-filter">
-          <option value="">Усі зупинки</option>
-        </select>
-      </div>
-
-      <div class="schedule-wrapper">
-        <table class="schedule">
-          <thead id="schedule-head"></thead>
-          <tbody id="schedule-body"></tbody>
-        </table>
-      </div>
-
-      <div class="actions-bar no-print">
-        <button class="btn btn-secondary btn-sm" id="btn-export">📤 Експорт JSON</button>
-        <button class="btn btn-secondary btn-sm" id="btn-import">📥 Імпорт JSON</button>
-        <input type="file" id="import-file" accept=".json,application/json" hidden>
-      </div>
+      <section class="card no-print how-to-publish">
+        <div class="card-title">Як опублікувати зміни для всіх</div>
+        <ol>
+          <li>Оберіть дату, маршрут, випуски і за потреби напишіть зміни.</li>
+          <li>Натисніть <strong>«📢 Опублікувати для всіх»</strong> — завантажиться файл <code>published.json</code>.</li>
+          <li>У репозиторії на GitHub замініть старий <code>published.json</code> новим (або додайте, якщо його ще немає).</li>
+          <li>Зробіть commit. Через 1–2 хвилини всі відвідувачі побачать оновлення.</li>
+        </ol>
+        <p class="hint">Посилання для відвідувачів (без редагування):<br>
+          <code id="public-url-hint"></code>
+        </p>
+        <p class="hint">Ваше посилання для редагування:<br>
+          <code id="edit-url-hint"></code>
+        </p>
+      </section>
     </section>
 
-    <!-- Saved schedules -->
-    <section class="card no-print">
-      <div class="card-title">📅 Збережені розклади</div>
-      <ul class="saved-list" id="saved-list">
-        <li class="empty-state">Ще немає збережених розкладів</li>
-      </ul>
-    </section>
   </main>
 
   <div class="toast" id="toast"></div>
