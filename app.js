@@ -176,7 +176,7 @@ function copyText(routeId, runIds, direction, date, changes) {
 async function initPublic() {
   $("#editor-view").style.display = "none";
   $("#public-view").style.display = "block";
-  $("#header-subtitle").textContent = "Не офіційний розклад .руху";
+  $("#header-subtitle").textContent = "Не офіційний розклад руху";
 
   try {
     const res = await fetch("published.json?t=" + Date.now());
