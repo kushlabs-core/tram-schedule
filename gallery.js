@@ -3,11 +3,11 @@
 // і додавайте новий запис у масив GALLERY нижче:
 const GALLERY = [
   {
-    image: "photos/example.jpg",
-    number: "102",
-    route: "Маршрут №1",
-    datetime: "13.12.2026, 14:25",
-    run: "№1",
-    stop: "Пл. Миру"
+    image: "IMG_1464.jpg",
+    number: "114",
+    route: "Маршрут №2",
+    datetime: "12.12.2026, 14:18",
+    run: "№2",
+    stop: "Вул. Вирівська"
   }
 ];
