@@ -190,6 +190,7 @@ function initGallery() {
         ${item.number ? `<span class="photo-badge">№${item.number}</span>` : ""}
       </div>
       <div class="photo-meta">
+        <div><strong>Марка вагону:</strong> ${item.model || "—"}</div>
         <div><strong>Бортовий номер:</strong> ${item.number || "—"}</div>
         <div><strong>Маршрут:</strong> ${item.route || "—"}</div>
         <div><strong>Дата і час:</strong> ${item.datetime || "—"}</div>
