@@ -3,7 +3,7 @@
 // і додавайте новий запис у масив GALLERY нижче:
 const GALLERY = [
   {
-    image: "IMG_1464.jpg",
+    image: "photos/IMG_1464.jpg",
     number: "114",
     route: "Маршрут №2",
     datetime: "12.12.2026, 14:18",
