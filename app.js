@@ -36,7 +36,6 @@ function showToast(msg, ms = 2800) {
 const IS_EDIT = new URLSearchParams(location.search).has("edit");
 
 // ===== Storage: one entry per date, with ALL routes =====
-// Structure: { "2026-12-11": { routes: { "1": { runs: [], changes: "" }, "2": {...} } } }
 const STORAGE_KEY = "tram_schedules_v2";
 
 function loadAll() {
@@ -146,25 +145,16 @@ function copyText(routeId, runIds, direction, date, changes) {
   if (!route) return;
   const stops = direction === "forward" ? route.stopsForward : route.stopsBackward;
   const trips = buildMergedTrips(routeId, runIds, direction);
-  let text = `${route.name}
-${formatDateUA(date)}
-`;
-  text += `${stops[0]} → ${stops[stops.length - 1]}
-`;
-  text += "—".repeat(40) + "
-";
-  text += "Вип. | " + stops.join(" | ") + "
-";
-  text += "—".repeat(40) + "
-";
+  let text = `${route.name}\n${formatDateUA(date)}\n`;
+  text += `${stops[0]} → ${stops[stops.length - 1]}\n`;
+  text += "—".repeat(40) + "\n";
+  text += "Вип. | " + stops.join(" | ") + "\n";
+  text += "—".repeat(40) + "\n";
   trips.forEach(trip => {
     const times = trip.times.map(t => t == null ? "—" : t).join(" | ");
-    text += ` №${trip.runId}  | ${times}
-`;
+    text += ` №${trip.runId}  | ${times}\n`;
   });
-  if (changes && changes.trim()) text += "
-Зміни: " + changes.trim() + "
-";
+  if (changes && changes.trim()) text += "\nЗміни: " + changes.trim() + "\n";
   navigator.clipboard.writeText(text).then(() => showToast("Скопійовано")).catch(() => {
     const ta = document.createElement("textarea");
     ta.value = text;
@@ -176,11 +166,86 @@ ${formatDateUA(date)}
   });
 }
 
+// ===================== GALLERY =====================
+function initGallery() {
+  const grid = $("#gallery-grid");
+  const empty = $("#gallery-empty");
+  if (!grid) return;
+
+  const items = typeof GALLERY !== "undefined" ? GALLERY : [];
+  if (!items.length) {
+    empty.style.display = "block";
+    return;
+  }
+
+  empty.style.display = "none";
+  grid.innerHTML = "";
+
+  items.forEach(item => {
+    const card = document.createElement("article");
+    card.className = "photo-card";
+    card.innerHTML = `
+      <div class="photo-thumb">
+        <img src="${item.image}" alt="Трамвай №${item.number || ""}" loading="lazy">
+        ${item.number ? `<span class="photo-badge">№${item.number}</span>` : ""}
+      </div>
+      <div class="photo-meta">
+        <div><strong>Бортовий номер:</strong> ${item.number || "—"}</div>
+        <div><strong>Маршрут:</strong> ${item.route || "—"}</div>
+        <div><strong>Дата і час:</strong> ${item.datetime || "—"}</div>
+        <div><strong>Випуск:</strong> ${item.run || "—"}</div>
+        <div><strong>Зупинка:</strong> ${item.stop || "—"}</div>
+      </div>
+    `;
+
+    card.querySelector(".photo-thumb").addEventListener("click", () => {
+      openLightbox(item);
+    });
+
+    grid.appendChild(card);
+  });
+
+  const lb = $("#lightbox");
+  const lbClose = $("#lightbox-close");
+  if (lbClose) lbClose.addEventListener("click", () => lb.style.display = "none");
+  if (lb) {
+    lb.addEventListener("click", e => {
+      if (e.target === lb) lb.style.display = "none";
+    });
+  }
+}
+
+function openLightbox(item) {
+  const lb = $("#lightbox");
+  const img = $("#lightbox-img");
+  const cap = $("#lightbox-caption");
+  if (!lb || !img || !cap) return;
+  img.src = item.image;
+  cap.innerHTML = `
+    <strong>№${item.number || "—"}</strong> · ${item.route || "—"} · Випуск ${item.run || "—"}<br>
+    ${item.stop || "—"} · ${item.datetime || "—"}
+  `;
+  lb.style.display = "flex";
+}
+
 // ===================== PUBLIC MODE =====================
 async function initPublic() {
   $("#editor-view").style.display = "none";
   $("#public-view").style.display = "block";
   $("#header-subtitle").textContent = "Не офіційний розклад руху";
+
+  // Main top tabs: Розклад / Галерея
+  $$(".main-nav .nav-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      $$(".main-nav .nav-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      const target = btn.dataset.section;
+      $("#schedule-section").style.display = target === "schedule-section" ? "block" : "none";
+      $("#gallery-section").style.display = target === "gallery-section" ? "block" : "none";
+    });
+  });
+
+  initGallery();
 
   try {
     const res = await fetch("published.json?t=" + Date.now());
@@ -192,7 +257,7 @@ async function initPublic() {
 
   if (!published || !published.routes || !Object.keys(published.routes).length) {
     $("#pub-empty").style.display = "block";
-    const card = $("#public-view .card.print-keep");
+    const card = $("#schedule-section .card.print-keep");
     if (card) card.style.display = "none";
     return;
   }
@@ -294,7 +359,6 @@ function initEditor() {
   $("#date").value = state.date;
   routeSelect.value = state.route;
 
-  // Try load existing published into day package so all routes are present
   loadPublishedIntoEditor().then(() => {
     loadDayIntoForm(state.date);
     renderEditorSchedule();
@@ -311,7 +375,6 @@ async function loadPublishedIntoEditor() {
     if (!res.ok) return;
     const pub = await res.json();
     if (!pub || !pub.routes) return;
-    // Seed local day package from published if local is empty for that date
     const all = loadAll();
     const date = pub.date || state.date;
     if (!all[date] || !all[date].routes || !Object.keys(all[date].routes).length) {
@@ -324,7 +387,6 @@ async function loadPublishedIntoEditor() {
       });
       saveAll(all);
     }
-    // If current date matches published, ensure we have all routes
     if (state.date === date) {
       const pkg = getDayPackage(state.date);
       Object.keys(pub.routes).forEach(rid => {
@@ -365,7 +427,6 @@ function loadDayIntoForm(date) {
     state.selectedRuns = pkg.routes[routeKey].runs || [];
     state.changes = pkg.routes[routeKey].changes || "";
   } else {
-    // default: all runs, empty changes
     state.selectedRuns = Object.keys(ROUTES[state.route].runs).map(Number);
     state.changes = "";
   }
@@ -394,7 +455,6 @@ function renderEditorSchedule() {
 function updatePublishSummary() {
   const el = $("#publish-summary");
   if (!el) return;
-  // Save current first so summary is accurate
   saveCurrentRouteToDay();
   const pkg = getDayPackage(state.date);
   const ids = Object.keys(pkg.routes).map(Number).sort((a, b) => a - b);
@@ -443,7 +503,7 @@ function renderSavedList() {
 
 function bindEditorEvents() {
   $("#date").addEventListener("change", () => {
-    saveCurrentRouteToDay(); // save previous date's current route
+    saveCurrentRouteToDay();
     state.date = $("#date").value;
     loadDayIntoForm(state.date);
     renderEditorSchedule();
@@ -451,7 +511,7 @@ function bindEditorEvents() {
   });
 
   $("#route").addEventListener("change", () => {
-    saveCurrentRouteToDay(); // save previous route before switching
+    saveCurrentRouteToDay();
     state.route = Number($("#route").value);
     loadDayIntoForm(state.date);
     renderEditorSchedule();
@@ -486,7 +546,6 @@ function bindEditorEvents() {
     });
   });
 
-  // PUBLISH — all routes for the day
   $("#btn-publish").addEventListener("click", () => {
     saveCurrentRouteToDay();
     const pkg = getDayPackage(state.date);
@@ -495,7 +554,6 @@ function bindEditorEvents() {
       showToast("Немає жодного маршруту для публікації");
       return;
     }
-    // Ensure at least current route has runs
     const hasAnyRuns = routeKeys.some(k => (pkg.routes[k].runs || []).length > 0);
     if (!hasAnyRuns) {
       showToast("Оберіть випуски хоча б на одному маршруті");
@@ -583,7 +641,6 @@ function bindEditorEvents() {
         const date = loadBtn.dataset.load;
         state.date = date;
         $("#date").value = date;
-        // pick first available route in that day
         const pkg = getDayPackage(date);
         const ids = Object.keys(pkg.routes || {}).map(Number).sort((a, b) => a - b);
         if (ids.length) state.route = ids[0];
