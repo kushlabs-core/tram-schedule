@@ -75,7 +75,6 @@ let state = {
   route: 1,
   selectedRuns: [],
   direction: "forward",
-  stopFilter: "",
   changes: ""
 };
 
@@ -99,7 +98,7 @@ function buildMergedTrips(routeId, runIds, direction) {
   return trips;
 }
 
-function renderTable(headEl, bodyEl, routeId, runIds, direction, stopFilter) {
+function renderTable(headEl, bodyEl, routeId, runIds, direction) {
   const route = ROUTES[routeId];
   if (!route) {
     headEl.innerHTML = "";
@@ -123,10 +122,6 @@ function renderTable(headEl, bodyEl, routeId, runIds, direction, stopFilter) {
 
   bodyEl.innerHTML = "";
   trips.forEach(trip => {
-    if (stopFilter) {
-      const idx = stops.indexOf(stopFilter);
-      if (idx === -1 || trip.times[idx] == null) return;
-    }
     const tr = document.createElement("tr");
     const tdRun = document.createElement("td");
     tdRun.innerHTML = `<span class="run-badge">${trip.runId}</span>`;
@@ -151,16 +146,25 @@ function copyText(routeId, runIds, direction, date, changes) {
   if (!route) return;
   const stops = direction === "forward" ? route.stopsForward : route.stopsBackward;
   const trips = buildMergedTrips(routeId, runIds, direction);
-  let text = `${route.name}\n${formatDateUA(date)}\n`;
-  text += `${stops[0]} → ${stops[stops.length - 1]}\n`;
-  text += "—".repeat(40) + "\n";
-  text += "Вип. | " + stops.join(" | ") + "\n";
-  text += "—".repeat(40) + "\n";
+  let text = `${route.name}
+${formatDateUA(date)}
+`;
+  text += `${stops[0]} → ${stops[stops.length - 1]}
+`;
+  text += "—".repeat(40) + "
+";
+  text += "Вип. | " + stops.join(" | ") + "
+";
+  text += "—".repeat(40) + "
+";
   trips.forEach(trip => {
     const times = trip.times.map(t => t == null ? "—" : t).join(" | ");
-    text += ` №${trip.runId}  | ${times}\n`;
+    text += ` №${trip.runId}  | ${times}
+`;
   });
-  if (changes && changes.trim()) text += "\nЗміни: " + changes.trim() + "\n";
+  if (changes && changes.trim()) text += "
+Зміни: " + changes.trim() + "
+";
   navigator.clipboard.writeText(text).then(() => showToast("Скопійовано")).catch(() => {
     const ta = document.createElement("textarea");
     ta.value = text;
@@ -222,7 +226,6 @@ async function initPublic() {
     state.route = Number(btn.dataset.route);
     state.selectedRuns = published.routes[state.route].runs || [];
     state.changes = published.routes[state.route].changes || "";
-    state.stopFilter = "";
     renderPublicSchedule();
   });
 
@@ -231,14 +234,8 @@ async function initPublic() {
       $$("#public-view .tab").forEach(t => t.classList.remove("active"));
       tab.classList.add("active");
       state.direction = tab.dataset.dir;
-      state.stopFilter = "";
       renderPublicSchedule();
     });
-  });
-
-  $("#stop-filter").addEventListener("change", () => {
-    state.stopFilter = $("#stop-filter").value;
-    renderPublicSchedule();
   });
 
   $("#btn-print").addEventListener("click", () => window.print());
@@ -250,13 +247,12 @@ async function initPublic() {
 }
 
 function renderPublicSchedule() {
-  const stops = renderTable(
+  renderTable(
     $("#schedule-head"),
     $("#schedule-body"),
     state.route,
     state.selectedRuns,
-    state.direction,
-    state.stopFilter
+    state.direction
   );
 
   const route = ROUTES[state.route];
@@ -272,18 +268,6 @@ function renderPublicSchedule() {
   } else {
     $("#changes-box").classList.remove("visible");
   }
-
-  const sel = $("#stop-filter");
-  const cur = sel.value;
-  sel.innerHTML = `<option value="">Усі зупинки</option>`;
-  (stops || []).forEach(s => {
-    const opt = document.createElement("option");
-    opt.value = s;
-    opt.textContent = s;
-    sel.appendChild(opt);
-  });
-  if ((stops || []).includes(cur)) sel.value = cur;
-  else { sel.value = ""; state.stopFilter = ""; }
 }
 
 // ===================== EDITOR MODE =====================
@@ -396,8 +380,7 @@ function renderEditorSchedule() {
     $("#schedule-body-edit"),
     state.route,
     state.selectedRuns,
-    state.direction,
-    ""
+    state.direction
   );
   if (state.changes && state.changes.trim()) {
     $("#changes-box-edit").classList.add("visible");
